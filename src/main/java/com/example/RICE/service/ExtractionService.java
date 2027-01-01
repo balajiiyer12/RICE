@@ -34,6 +34,27 @@ public class ExtractionService {
     @Value("${spring.ai.google.genai.chat.model}")
     private String model;
 
+    private void rerankTasks() {
+        List<Task> allTasks = taskRepository.findAll();
+
+        List<Task> pending = allTasks.stream()
+                .filter(t -> t.getStatus() == TaskStatus.PENDING)
+                .sorted((a, b) -> Double.compare(b.getScore(), a.getScore()))
+                .toList();
+
+        for (int i = 0; i < pending.size(); i++) {
+            pending.get(i).setRank(i + 1);
+        }
+
+        for (Task t : allTasks) {
+            if (t.getStatus() != TaskStatus.PENDING) {
+                t.setRank(0);
+            }
+        }
+
+        taskRepository.saveAll(allTasks);
+    }
+
     @Transactional
     public TaskResponse extractAndSave(String rawText, User currentUser) {
         // 1. Call Gemini to extract ONE task
@@ -64,12 +85,8 @@ public class ExtractionService {
         Task saved = taskRepository.save(task);
 
         // 5. Re-rank all tasks by score descending (highest score = rank 1)
-        List<Task> allTasks = taskRepository.findAll();
-        allTasks.sort((a, b) -> Double.compare(b.getScore(), a.getScore()));
-        for (int i = 0; i < allTasks.size(); i++) {
-            allTasks.get(i).setRank(i + 1);
-        }
-        taskRepository.saveAll(allTasks);
+        // 5. Re-rank only PENDING tasks; set non-PENDING (DONE) tasks to rank 0
+        rerankTasks();
 
         // 6. Return the saved task response (with updated rank)
         return TaskResponse.from(saved);
