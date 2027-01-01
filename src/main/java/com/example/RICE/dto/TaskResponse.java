@@ -3,8 +3,10 @@ package com.example.RICE.dto;
 import com.example.RICE.entity.Task;
 import com.example.RICE.entity.TaskStatus;
 
+import java.util.UUID;
+
 public record TaskResponse(
-        Long id,
+        UUID id,
         String title,
         String problem,
         String solution,
