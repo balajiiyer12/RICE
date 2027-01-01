@@ -1,4 +1,34 @@
 package com.example.RICE.dto;
 
-public class TaskResponse {
+import com.example.RICE.entity.Task;
+import com.example.RICE.entity.TaskStatus;
+
+public record TaskResponse(
+        Long id,
+        String title,
+        String problem,
+        String solution,
+        int reach,
+        double impact,
+        double confidence,
+        double effort,
+        double score,
+        int rank,
+        TaskStatus status
+) {
+    public static TaskResponse from(Task task) {
+        return new TaskResponse(
+                task.getId(),
+                task.getTitle(),
+                task.getProblem(),
+                task.getSolution(),
+                task.getReach(),
+                task.getImpact(),
+                task.getConfidence(),
+                task.getEffort(),
+                task.getScore(),
+                task.getRank(),
+                task.getStatus()
+        );
+    }
 }
