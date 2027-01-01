@@ -6,33 +6,27 @@ import com.example.RICE.entity.Task;
 import com.example.RICE.entity.TaskStatus;
 import com.example.RICE.entity.User;
 import com.example.RICE.repository.TaskRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.web.client.RestClient;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
-import java.util.Map;
 
 @Service
-@RequiredArgsConstructor
 public class ExtractionService {
 
-    private final ObjectMapper objectMapper;
+    private final ChatClient chatClient;
     private final TaskRepository taskRepository;
-    private final RestClient restClient = RestClient.create();
 
-    @Value("${spring.ai.google.genai.api-key}")
-    private String apiKey;
-
-    @Value("${spring.ai.google.genai.chat.model}")
-    private String model;
+    public ExtractionService(
+            ChatClient.Builder chatClientBuilder,
+            TaskRepository taskRepository
+    ) {
+        this.chatClient = chatClientBuilder.build();
+        this.taskRepository = taskRepository;
+    }
 
     private void rerankTasks() {
         List<Task> allTasks = taskRepository.findAll();
@@ -57,7 +51,7 @@ public class ExtractionService {
 
     @Transactional
     public TaskResponse extractAndSave(String rawText, User currentUser) {
-        // 1. Call Gemini to extract ONE task
+        // 1. Call Gemini via Spring AI to extract ONE task
         ExtractedTaskDto extracted = callGemini(rawText);
 
         // 2. Guard against invalid effort (prevents divide-by-zero)
@@ -84,7 +78,6 @@ public class ExtractionService {
 
         Task saved = taskRepository.save(task);
 
-        // 5. Re-rank all tasks by score descending (highest score = rank 1)
         // 5. Re-rank only PENDING tasks; set non-PENDING (DONE) tasks to rank 0
         rerankTasks();
 
@@ -93,57 +86,38 @@ public class ExtractionService {
     }
 
     private ExtractedTaskDto callGemini(String rawText) {
-        String url = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + model + ":generateContent?key=" + apiKey;
-
         String prompt = """
             Extract a single product task from the text below and estimate its RICE scores.
             Ignore multiple items—focus only on the primary task.
             Return ONLY valid JSON with these exact keys:
-            - "title": short task title (string)
-            - "problem": core user or business problem (string)
-            - "solution": proposed solution (string)
-            - "reach": estimated users impacted per quarter (integer >= 1)
-            - "impact": one of 0.25, 0.5, 1.0, 2.0, 3.0
-            - "confidence": percentage between 0.0 and 1.0 (e.g. 0.8 for 80%%)
-            - "effort": person-months (number > 0)
+- "title": short task title (string)
+- "problem": core user or business problem (string)
+- "solution": proposed solution (string)
+- "reach": estimated users impacted per quarter (integer >= 1)
+- "impact": one of 0.25, 0.5, 1.0, 2.0, 3.0
+- "confidence": percentage between 0.0 and 1.0 (e.g. 0.8 for 80%%)
+- "effort": person-months (number > 0)
 
             Text:
             %s
             """.formatted(rawText);
 
-        Map<String, Object> requestBody = Map.of(
-                "contents", List.of(
-                        Map.of("parts", List.of(Map.of("text", prompt)))
-                ),
-                "generationConfig", Map.of(
-                        "temperature", 0.2,
-                        "responseMimeType", "application/json"
-                )
-        );
-
         try {
-            String rawResponse = restClient.post()
-                    .uri(url)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .body(requestBody)
-                    .retrieve()
-                    .body(String.class);
+            ExtractedTaskDto extracted = chatClient.prompt()
+                    .user(prompt)
+                    .call()
+                    .entity(ExtractedTaskDto.class);
 
-            JsonNode root = objectMapper.readTree(rawResponse);
-            String jsonText = root.path("candidates")
-                    .get(0)
-                    .path("content")
-                    .path("parts")
-                    .get(0)
-                    .path("text")
-                    .asText();
+            if (extracted == null) {
+                throw new IllegalStateException("Gemini returned an empty response");
+            }
 
-            return objectMapper.readValue(jsonText, ExtractedTaskDto.class);
+            return extracted;
         } catch (Exception e) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
-                    "Failed to extract task from Gemini API: " + e.getMessage()
+                    "Failed to extract task from Gemini API: " + e.getMessage(),
+                    e
             );
         }
     }

@@ -1,15 +1,15 @@
 # RICE — AI-Powered Product Task Prioritizer
 
-A secure Spring Boot REST API that takes raw meeting transcripts, uses **Google Gemini** to extract a structured product task with RICE estimates, calculates the RICE priority score, and automatically ranks pending tasks in PostgreSQL.
+A secure Spring Boot REST API that takes raw meeting transcripts, uses **Google Gemini (via Spring AI)** to extract a structured product task with RICE estimates, calculates the RICE priority score, and automatically ranks pending tasks in PostgreSQL.
 
 ---
 
 ## Tech Stack
 
 - **Java 25** & **Spring Boot 4.2.1**
+- **Spring AI 2.1.1** (`ChatClient` with Google GenAI / Gemini)
 - **Spring Security** with stateless **JWT** authentication (`jjwt`)
 - **Spring Data JPA / Hibernate** with **PostgreSQL (Neon)**
-- **Google Gemini API** (via `RestClient`)
 - **Lombok** & **Jackson**
 
 ---
@@ -58,7 +58,7 @@ Authorization: Bearer <your-jwt-token>
 ## API Endpoints
 
 ### `POST /extract`
-Extracts **one** primary product task from a meeting transcript using Gemini, calculates its RICE score, saves it as `PENDING`, re-ranks all `PENDING` tasks, and returns the saved task (`201 Created`).
+Extracts **one** primary product task from a meeting transcript using Gemini via Spring AI's `ChatClient` (mapped directly to `ExtractedTaskDto` with `.entity(...)`), calculates its RICE score, saves it as `PENDING`, re-ranks all `PENDING` tasks, and returns the saved task (`201 Created`).
 
 **Request Body:**
 ```json
